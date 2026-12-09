@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gestor de Servicios · Chef Personal</title>
+<meta name="claude:search" content="Gestor de servicios para un chef personal: registra, edita y consulta servicios por mes, con pago total, pasajes, insumos, comisión y ganancia neta. Vista de tarjetas tipo Excel o tabla, con exportación a Excel.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --bg: #f4f4ef;
+    --surface: #ffffff;
+    --surface-2: #f8f8f4;
+    --text: #1f2a24;
+    --muted: #6b766f;
+    --line: #e2e4dc;
+    --accent: #4f7a62;
+    --accent-soft: #e6efe9;
+    --ok-bg: #dcf2e4; --ok-text: #1d6b3d;
+    --warn-bg: #fdf0d2; --warn-text: #8a5a06;
+    --danger: #b3261e;
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161a17; --surface: #1f2420; --surface-2: #242a25; --text: #e6ebe7;
+      --muted: #97a39b; --line: #323a34; --accent: #8fbda2; --accent-soft: #263a2d;
+      --ok-bg: #1f3d2b; --ok-text: #9fe0b5; --warn-bg: #3d3216; --warn-text: #f2d48a; --danger: #ff8a80;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161a17; --surface: #1f2420; --surface-2: #242a25; --text: #e6ebe7;
+    --muted: #97a39b; --line: #323a34; --accent: #8fbda2; --accent-soft: #263a2d;
+    --ok-bg: #1f3d2b; --ok-text: #9fe0b5; --warn-bg: #3d3216; --warn-text: #f2d48a; --danger: #ff8a80;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 20px 16px 60px; }
+  header.top h1 { margin: 0; font-size: 22px; font-weight: 700; }
+  header.top p { margin: 4px 0 0; color: var(--muted); }
+  .notice { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); }
+  .notice[hidden] { display: none; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+  .section { margin-top: 16px; }
+
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
+  .tab, .btn, .seg button, .chip {
+    font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--surface); color: var(--text); padding: 7px 12px; transition: background .15s, border-color .15s;
+  }
+  .tab:hover, .btn:hover, .seg button:hover { background: var(--surface-2); }
+  .tab.on, .seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.danger { color: var(--danger); }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+  .newmonth { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+  input, select, textarea {
+    font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 10px; width: 100%; min-width: 0;
+  }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+
+  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-top: 14px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .stat span { display: block; color: var(--muted); font-size: 12px; }
+  .stat b { display: block; font-size: 19px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .stat small { color: var(--muted); font-size: 12px; }
+  .stat.accent { background: var(--accent-soft); border-color: transparent; }
+  .stat.accent b { color: var(--accent); }
+  .stat .rate-input { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+  .stat .rate-input input { width: 90px; }
+
+  .formcard h2 { margin: 0 0 12px; font-size: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
+  .toolbar .search { flex: 1 1 220px; max-width: 360px; }
+  .toolbar select { width: auto; }
+  .seg { display: inline-flex; gap: 2px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 3px; }
+  .seg button { border: none; background: transparent; padding: 6px 10px; font-size: 12px; }
+  .seg button:hover { background: var(--surface); }
+  .seg button.on { background: var(--accent); }
+
+  .grid-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 14px; }
+  .svc { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+  .svc.done { opacity: .92; }
+  .svc-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 9px 12px; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+  .svc-head b { font-size: 13px; }
+  .pill { font-size: 11px; background: var(--line); border-radius: 6px; padding: 2px 6px; margin-left: 6px; color: var(--muted); }
+  .daytag { font-size: 11px; font-weight: 700; text-transform: capitalize; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
+  dl { margin: 0; }
+  dl > div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+  dl > div:last-child { border-bottom: none; }
+  dt { color: var(--muted); font-size: 12.5px; flex-shrink: 0; }
+  dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  dd.muted { font-weight: 400; color: var(--muted); }
+  dl > div.net { background: var(--accent-soft); }
+  dl > div.net dt, dl > div.net dd { color: var(--accent); font-weight: 700; }
+  .svc-foot { margin-top: auto; display: flex; gap: 6px; justify-content: space-between; align-items: center; padding: 8px 12px; background: var(--surface-2); border-top: 1px solid var(--line); flex-wrap: wrap; }
+  .status { border: none; border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; background: var(--warn-bg); color: var(--warn-text); }
+  .status.done { background: var(--ok-bg); color: var(--ok-text); }
+  .svc-foot .btn { padding: 4px 10px; font-size: 12px; }
+
+  .table-wrap { overflow-x: auto; margin-top: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  th { background: var(--surface-2); font-size: 11.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+  td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  td.c, th.c { text-align: center; }
+  td.net { color: var(--accent); font-weight: 700; }
+  td.note { max-width: 180px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+  tr:last-child td { border-bottom: none; }
+
+  .empty { margin-top: 14px; padding: 36px; text-align: center; color: var(--muted); background: var(--surface); border: 1px dashed var(--line); border-radius: 16px; }
+  .toast {
+    position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%) translateY(20px);
+    background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 12px; font-weight: 600;
+    opacity: 0; pointer-events: none; transition: .25s; max-width: calc(100% - 32px); text-align: center; z-index: 20;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  @media (max-width: 640px) {
+    .newmonth { margin-left: 0; width: 100%; }
+    .toolbar select { flex: 1 1 140px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Gestor de Servicios · Chef Personal</h1>
+    <p>Registra, edita y consulta tus servicios. Los cambios se guardan y se ven en este mismo link.</p>
+    <div id="status" class="notice" hidden></div>
+  </header>
+
+  <nav class="tabs" id="tabs" aria-label="Meses"></nav>
+
+  <section class="summary" id="summary"></section>
+
+  <section class="card formcard section">
+    <h2 id="formTitle">Registrar servicio</h2>
+    <form id="svcForm" autocomplete="off">
+      <div class="grid">
+        <div class="field"><label for="fDate">Fecha</label><input type="date" id="fDate" required>
+          <div class="hint" id="fDay">&nbsp;</div></div>
+        <div class="field"><label>Hoja</label>
+          <div id="fSheet" style="padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);font-weight:600">—</div>
+          <div class="hint">Se asigna según la fecha</div></div>
+        <div class="field"><label for="fClient">Nombre del cliente</label><input id="fClient" maxlength="80" placeholder="Opcional"></div>
+        <div class="field"><label for="fType">Tipo de servicio</label>
+          <input id="fType" list="typeList" maxlength="60" placeholder="Ej. Cocina de autor">
+          <datalist id="typeList">
+            <option value="Cocina de autor"></option>
+            <option value="Cocina criolla"></option>
+            <option value="Cocina italiana"></option>
+          </datalist></div>
+        <div class="field"><label for="fClients">Número de clientes</label><input type="number" id="fClients" min="0" step="1" value="1"></div>
+        <div class="field"><label for="fPay">Pago total</label><input type="number" id="fPay" min="0" step="0.01" value="0"></div>
+        <div class="field"><label for="fTrans">Pasajes</label><input type="number" id="fTrans" min="0" step="0.01" value="0"></div>
+        <div class="field"><label for="fSupp">Insumos</label><input type="number" id="fSupp" min="0" step="0.01" value="0"></div>
+        <div class="field"><label for="fStatus">Estado</label>
+          <select id="fStatus"><option>Pendiente</option><option>Realizado</option></select></div>
+        <div class="field" style="grid-column: span 2"><label for="fNote">Nota</label><input id="fNote" maxlength="200" placeholder="Opcional"></div>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn ghost" id="cancelBtn" hidden>Cancelar edición</button>
+        <button type="submit" class="btn primary" id="submitBtn">Registrar servicio</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="toolbar" aria-label="Filtros">
+    <input class="search" id="search" type="search" placeholder="Buscar cliente, tipo, nota, fecha…">
+    <select id="fStatusFilter" aria-label="Filtrar por estado"></select>
+    <select id="fTypeFilter" aria-label="Filtrar por tipo"></select>
+    <div class="seg" role="group" aria-label="Orden" id="sortSeg">
+      <button data-sort="date" class="on">Por fecha</button>
+      <button data-sort="service">Por N° servicio</button>
+    </div>
+    <div class="seg" role="group" aria-label="Vista" id="viewSeg">
+      <button data-view="cards" class="on">Tarjetas</button>
+      <button data-view="table">Tabla</button>
+    </div>
+    <button class="btn" id="exportBtn">Exportar a Excel</button>
+  </section>
+
+  <section id="list" class="section"></section>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const DAYS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+const MONTHS_ES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+const TYPES = ['Cocina de autor','Cocina criolla','Cocina italiana'];
+const STATUSES = ['Pendiente','Realizado'];
+const DEFAULT_RATE = 0.05;
+
+const OFFLINE = {"services":[{"id":"s1","clientName":"","clients":3,"date":"2026-12-11","day":"viernes","month":"2026-12","note":"","order":1,"status":"Pendiente","supplies":90,"totalPay":276.53,"transport":16,"type":"Cocina de autor"},{"id":"s2","clientName":"","clients":3,"date":"2026-12-17","day":"jueves","month":"2026-12","note":"","order":2,"status":"Pendiente","supplies":90,"totalPay":345.66,"transport":10,"type":"Cocina de autor"},{"id":"s3","clientName":"","clients":3,"date":"2026-12-18","day":"viernes","month":"2026-12","note":"","order":3,"status":"Pendiente","supplies":90,"totalPay":345.66,"transport":10,"type":"Cocina de autor"},{"id":"s4","clientName":"","clients":2,"date":"2026-12-19","day":"sábado","month":"2026-12","note":"","order":4,"status":"Pendiente","supplies":60,"totalPay":172,"transport":20,"type":"Cocina criolla"},{"id":"s5","clientName":"","clients":2,"date":"2026-12-19","day":"sábado","month":"2026-12","note":"","order":5,"status":"Pendiente","supplies":40,"totalPay":115.22,"transport":10,"type":"Cocina italiana"},{"id":"s6","clientName":"","clients":5,"date":"2026-12-20","day":"domingo","month":"2026-12","note":"","order":6,"status":"Pendiente","supplies":100,"totalPay":329.29,"transport":20,"type":"Cocina criolla"},{"id":"s7","clientName":"","clients":3,"date":"2026-12-27","day":"domingo","month":"2026-12","note":"","order":7,"status":"Pendiente","supplies":60,"totalPay":172.83,"transport":15,"type":"Cocina italiana"},{"id":"s8","clientName":"","clients":3,"date":"2026-12-27","day":"domingo","month":"2026-12","note":"","order":8,"status":"Pendiente","supplies":30,"totalPay":345.66,"transport":10,"type":"Cocina de autor"},{"id":"s9","clientName":"","clients":2,"date":"2026-12-29","day":"martes","month":"2026-12","note":"","order":9,"status":"Pendiente","supplies":60,"totalPay":250.44,"transport":10,"type":"Cocina criolla"},{"id":"s10","clientName":"","clients":2,"date":"2026-12-31","day":"jueves","month":"2026-12","note":"","order":10,"status":"Pendiente","supplies":60,"totalPay":263.33,"transport":5,"type":"Cocina criolla"},{"id":"s11","clientName":"","clients":2,"date":"2026-12-31","day":"jueves","month":"2026-12","note":"","order":11,"status":"Pendiente","supplies":60,"totalPay":230.33,"transport":8,"type":"Cocina de autor"},{"id":"smxfeelpetq8p","clientName":"ISA","clients":2,"date":"2026-12-09","day":"miércoles","month":"2026-12","note":"Menu de 4 tiempo, barranco","order":1796776615778,"status":"Pendiente","supplies":90,"totalPay":345.66,"transport":10,"type":"Cocina criolla"}],"months":{"2026-12":{"label":"Diciembre 2026","rate":0.05}}}
+;
+let db = null;
+let services = OFFLINE.services;   // { id, month, date, day, clientName, type, clients, totalPay, transport, supplies, status, note, order }
+let months = OFFLINE.months;     // 'YYYY-MM' -> { label, rate }
+const ui = { month: 'all', view: 'cards', sort: 'date', editingId: null, q: '', status: 'Todos', type: 'Todos', confirmId: null };
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const num = v => Number(v) || 0;
+const fmt = v => num(v).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const rateOf = key => (months[key] && months[key].rate != null ? months[key].rate : DEFAULT_RATE);
+const pctText = r => (r * 100).toFixed(1).replace(/\.0$/, '') + '%';
+const monthName = key => MONTHS_ES[+key.split('-')[1] - 1];
+let yearAmbiguous = false;
+const monthLabel = key => (yearAmbiguous ? `${monthName(key)} ${key.split('-')[0]}` : monthName(key));
+function updateLabels() {
+  const counts = {};
+  allMonthKeys().forEach(k => { const n = monthName(k); counts[n] = (counts[n] || 0) + 1; });
+  yearAmbiguous = Object.values(counts).some(c => c > 1);
+}
+const dayName = iso => (iso ? DAYS[new Date(iso + 'T12:00:00').getDay()] : '');
+const fmtDate = iso => { if (!iso) return '—'; const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; };
+const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+const newId = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+function metrics(s) {
+  const rate = rateOf(s.month);
+  const pay = num(s.totalPay), transport = num(s.transport), supplies = num(s.supplies);
+  const fee = pay * rate;
+  return { pay, transport, supplies, fee, net: pay - transport - supplies - fee, rate };
+}
+function allMonthKeys() {
+  const keys = new Set(Object.keys(months));
+  services.forEach(s => keys.add(s.month));
+  return [...keys].sort();
+}
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function setStatus(msg) { const el = $('status'); el.textContent = msg || ''; el.hidden = !msg; }
+
+// ---------- Almacenamiento compartido ----------
+async function initDb() {
+  let handle = null;
+  try { handle = window.claude && window.claude.use ? await window.claude.use('db') : null; } catch (e) { handle = null; }
+  if (!handle) {
+    setStatus('Copia sin conexión: incluye tus datos actuales, pero los cambios solo se mantienen mientras esta pestaña esté abierta.');
+    render(); return;
+  }
+  db = handle;
+  db.collection('services').onSnapshot(snap => {
+    services = snap.docs.filter(d => d.exists).map(d => ({ ...d.data(), id: d.id }));
+    setStatus(''); render();
+  }, () => setStatus('No se pudieron cargar los servicios. Intenta recargar la página.'));
+  db.collection('months').onSnapshot(snap => {
+    months = {};
+    snap.docs.forEach(d => { if (d.exists) months[d.id] = d.data(); });
+    render();
+  }, () => {});
+}
+async function saveService(id, data) {
+  const { id: _ignored, ...clean } = data;
+  if (db) return db.collection('services').doc(id).set(clean);
+  const row = { ...clean, id };
+  const i = services.findIndex(s => s.id === id);
+  if (i >= 0) services[i] = row; else services.push(row);
+  render();
+}
+async function removeService(id) {
+  if (db) return db.collection('services').doc(id).delete();
+  services = services.filter(s => s.id !== id); render();
+}
+async function saveMonth(key, data) {
+  if (db) return db.collection('months').doc(key).set(data);
+  months[key] = data; render();
+}
+
+// ---------- Vistas ----------
+function render() {
+  updateLabels();
+  renderTabs();
+  renderControls();
+  renderFormMonths();
+  renderSummary();
+  renderList();
+}
+function renderTabs() {
+  const keys = allMonthKeys();
+  $('tabs').innerHTML =
+    `<button class="tab ${ui.month === 'all' ? 'on' : ''}" data-month="all">Todos</button>` +
+    keys.map(k => `<button class="tab ${ui.month === k ? 'on' : ''}" data-month="${esc(k)}">${esc(monthLabel(k))}</button>`).join('');
+}
+function renderControls() {
+  document.querySelectorAll('#sortSeg button').forEach(b => b.classList.toggle('on', b.dataset.sort === ui.sort));
+  document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.view === ui.view));
+  const types = [...new Set([...TYPES, ...services.map(s => s.type).filter(Boolean)])];
+  const sSel = $('fStatusFilter'), tSel = $('fTypeFilter');
+  sSel.innerHTML = ['Todos', ...STATUSES].map(v => `<option ${v === ui.status ? 'selected' : ''}>${v}</option>`).join('');
+  tSel.innerHTML = ['Todos', ...types].map(v => `<option ${v === ui.type ? 'selected' : ''}>${esc(v)}</option>`).join('');
+  $('typeList').innerHTML = types.map(t => `<option value="${esc(t)}"></option>`).join('');
+  $('exportBtn').disabled = services.length === 0;
+}
+function renderFormMonths() {
+  const d = $('fDate').value;
+  $('fSheet').textContent = d ? monthLabel(d.slice(0, 7)) : '—';
+}
+function scopeServices() {
+  return services.filter(s => ui.month === 'all' || s.month === ui.month);
+}
+function renderSummary() {
+  const scope = scopeServices();
+  let pay = 0, fee = 0, net = 0, costs = 0, done = 0, pend = 0;
+  scope.forEach(s => {
+    const m = metrics(s);
+    pay += m.pay; fee += m.fee; net += m.net; costs += m.transport + m.supplies;
+    s.status === 'Realizado' ? done++ : pend++;
+  });
+  const rateBox = ui.month !== 'all'
+    ? `<div class="stat"><span>Comisión del mes</span>
+         <div class="rate-input"><input id="rateInput" type="number" min="0" max="100" step="0.5" value="${(rateOf(ui.month) * 100).toFixed(1).replace(/\.0$/, '')}"><span>%</span></div></div>`
+    : '';
+  $('summary').innerHTML = `
+    <div class="stat"><span>Servicios</span><b>${scope.length}</b><small>${done} realizados · ${pend} pendientes</small></div>
+    <div class="stat"><span>Pago total</span><b>${fmt(pay)}</b></div>
+    <div class="stat"><span>Pasajes e insumos</span><b>${fmt(costs)}</b></div>
+    <div class="stat"><span>Comisión</span><b>${fmt(fee)}</b></div>
+    <div class="stat accent"><span>Ganancia neta</span><b>${fmt(net)}</b></div>
+    ${rateBox}`;
+  const ri = $('rateInput');
+  if (ri) ri.onchange = () => changeRate(ri.value);
+}
+function visibleItems() {
+  // Numeración de servicios por mes, según el orden de registro
+  const byMonth = {};
+  services.forEach(s => (byMonth[s.month] ||= []).push(s));
+  const numMap = {};
+  Object.values(byMonth).forEach(arr => {
+    arr.sort((a, b) => (a.order || 0) - (b.order || 0));
+    arr.forEach((s, i) => numMap[s.id] = i + 1);
+  });
+  const q = ui.q.trim().toLowerCase();
+  let items = scopeServices().map(s => ({ s, n: numMap[s.id] })).filter(({ s }) => {
+    if (ui.status !== 'Todos' && s.status !== ui.status) return false;
+    if (ui.type !== 'Todos' && s.type !== ui.type) return false;
+    if (!q) return true;
+    return [s.clientName, s.type, s.note, s.status, s.day, s.date, monthLabel(s.month)].join(' ').toLowerCase().includes(q);
+  });
+  items.sort((a, b) => {
+    if (ui.sort === 'date') {
+      const d = (a.s.date || '').localeCompare(b.s.date || '');
+      return d || (a.s.order || 0) - (b.s.order || 0);
+    }
+    if (a.s.month !== b.s.month) return a.s.month.localeCompare(b.s.month);
+    return a.n - b.n;
+  });
+  return items;
+}
+function renderList() {
+  const el = $('list');
+  if (services.length === 0 && allMonthKeys().length === 0) {
+    el.innerHTML = '<div class="empty"><b>Aún no hay meses</b><br>Crea un mes con “+ Nuevo mes” y luego registra tus servicios.</div>';
+    return;
+  }
+  const items = visibleItems();
+  if (items.length === 0) {
+    el.innerHTML = '<div class="empty">No hay servicios para mostrar. Registra uno arriba o cambia los filtros.</div>';
+    return;
+  }
+  el.innerHTML = ui.view === 'table' ? tableHTML(items) : cardsHTML(items);
+}
+function cardsHTML(items) {
+  return `<div class="grid-cards">` + items.map(({ s, n }) => {
+    const m = metrics(s);
+    const done = s.status === 'Realizado';
+    const confirming = ui.confirmId === s.id;
+    return `
+      <article class="card svc ${done ? 'done' : ''}">
+        <div class="svc-head">
+          <span><b>Servicio ${n}</b>${ui.month === 'all' ? `<span class="pill">${esc(monthLabel(s.month))}</span>` : ''}</span>
+          <span class="daytag">${esc(s.day || dayName(s.date))}</span>
+        </div>
+        <dl>
+          <div><dt>Fecha</dt><dd>${fmtDate(s.date)}</dd></div>
+          <div><dt>Cliente</dt>${s.clientName ? `<dd>${esc(s.clientName)}</dd>` : '<dd class="muted">—</dd>'}</div>
+          <div><dt>Tipo</dt><dd>${esc(s.type)}</dd></div>
+          <div><dt>Clientes</dt><dd>${num(s.clients)}</dd></div>
+          <div><dt>Pago total</dt><dd>${fmt(m.pay)}</dd></div>
+          <div><dt>Pasajes</dt><dd>${fmt(m.transport)}</dd></div>
+          <div><dt>Insumos</dt><dd>${fmt(m.supplies)}</dd></div>
+          <div><dt>Comisión (${pctText(m.rate)})</dt><dd>${fmt(m.fee)}</dd></div>
+          <div class="net"><dt>Ganancia neta</dt><dd>${fmt(m.net)}</dd></div>
+          <div><dt>Nota</dt>${s.note ? `<dd>${esc(s.note)}</dd>` : '<dd class="muted">—</dd>'}</div>
+        </dl>
+        <div class="svc-foot">
+          <button class="status ${done ? 'done' : ''}" data-toggle="${esc(s.id)}" title="Cambiar estado">${esc(s.status)}</button>
+          <span>
+            <button class="btn" data-edit="${esc(s.id)}">Editar</button>
+            <button class="btn danger" data-del="${esc(s.id)}">${confirming ? '¿Confirmar?' : 'Eliminar'}</button>
+          </span>
+        </div>
+      </article>`;
+  }).join('') + `</div>`;
+}
+function tableHTML(items) {
+  return `
+    <div class="table-wrap"><table>
+      <thead><tr>
+        <th># / Mes</th><th>Día y fecha</th><th>Cliente</th><th>Tipo</th><th class="c">Clientes</th>
+        <th class="r">Pago total</th><th class="r">Pasajes</th><th class="r">Insumos</th><th class="r">Comisión</th>
+        <th class="r">Ganancia neta</th><th class="c">Estado</th><th>Nota</th><th></th>
+      </tr></thead>
+      <tbody>` + items.map(({ s, n }) => {
+        const m = metrics(s);
+        const done = s.status === 'Realizado';
+        const confirming = ui.confirmId === s.id;
+        return `<tr>
+          <td><b>Servicio ${n}</b>${ui.month === 'all' ? `<div style="color:var(--muted);font-size:11px">${esc(monthLabel(s.month))}</div>` : ''}</td>
+          <td style="text-transform:capitalize">${esc(s.day || dayName(s.date))}<div style="color:var(--muted);font-size:12px">${fmtDate(s.date)}</div></td>
+          <td>${esc(s.clientName) || '<span style="color:var(--muted)">—</span>'}</td>
+          <td>${esc(s.type)}</td>
+          <td class="c">${num(s.clients)}</td>
+          <td class="r">${fmt(m.pay)}</td>
+          <td class="r">${fmt(m.transport)}</td>
+          <td class="r">${fmt(m.supplies)}</td>
+          <td class="r">${fmt(m.fee)}</td>
+          <td class="r net">${fmt(m.net)}</td>
+          <td class="c"><button class="status ${done ? 'done' : ''}" data-toggle="${esc(s.id)}">${esc(s.status)}</button></td>
+          <td class="note" title="${esc(s.note)}">${esc(s.note) || '—'}</td>
+          <td><button class="btn" data-edit="${esc(s.id)}">Editar</button>
+              <button class="btn danger" data-del="${esc(s.id)}">${confirming ? '¿Confirmar?' : 'Eliminar'}</button></td>
+        </tr>`;
+      }).join('') + `</tbody></table></div>`;
+}
+
+// ---------- Formulario ----------
+function resetForm() {
+  ui.editingId = null;
+  $('svcForm').reset();
+  $('fDate').value = todayISO();
+  $('fClients').value = 1; $('fPay').value = 0; $('fTrans').value = 0; $('fSupp').value = 0;
+  $('fStatus').value = 'Pendiente';
+  $('fDay').textContent = dayName($('fDate').value);
+  $('formTitle').textContent = 'Registrar servicio';
+  $('submitBtn').textContent = 'Registrar servicio';
+  $('cancelBtn').hidden = true;
+  renderFormMonths();
+}
+function startEdit(id) {
+  const s = services.find(x => x.id === id);
+  if (!s) return;
+  ui.editingId = id;
+  $('fDate').value = s.date || todayISO();
+  $('fDay').textContent = dayName($('fDate').value);
+  renderFormMonths();
+  $('fClient').value = s.clientName || '';
+  $('fType').value = s.type || '';
+  $('fClients').value = num(s.clients);
+  $('fPay').value = num(s.totalPay);
+  $('fTrans').value = num(s.transport);
+  $('fSupp').value = num(s.supplies);
+  $('fStatus').value = s.status || 'Pendiente';
+  $('fNote').value = s.note || '';
+  $('formTitle').textContent = 'Editar servicio';
+  $('submitBtn').textContent = 'Guardar cambios';
+  $('cancelBtn').hidden = false;
+  $('formTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+async function onSubmit(e) {
+  e.preventDefault();
+  const date = $('fDate').value;
+  if (!date) { toast('Elige la fecha del servicio'); return; }
+  const month = date.slice(0, 7);
+  const prev = ui.editingId ? services.find(s => s.id === ui.editingId) : null;
+  const data = {
+    month, date, day: dayName(date),
+    clientName: $('fClient').value.trim(),
+    type: $('fType').value.trim() || 'Cocina de autor',
+    clients: num($('fClients').value),
+    totalPay: num($('fPay').value),
+    transport: num($('fTrans').value),
+    supplies: num($('fSupp').value),
+    status: $('fStatus').value,
+    note: $('fNote').value.trim(),
+    order: prev ? (prev.order || Date.now()) : Date.now()
+  };
+  const wasEditing = !!ui.editingId;
+  const id = ui.editingId || newId();
+  try {
+    await saveService(id, data);
+    toast(wasEditing ? 'Servicio actualizado' : 'Servicio registrado');
+    resetForm();
+  } catch (err) {
+    toast('No se pudo guardar. Intenta de nuevo.');
+  }
+}
+async function toggleStatus(id) {
+  const s = services.find(x => x.id === id);
+  if (!s) return;
+  await saveService(id, { ...s, status: s.status === 'Realizado' ? 'Pendiente' : 'Realizado' });
+}
+function askDelete(id) {
+  if (ui.confirmId === id) {
+    ui.confirmId = null;
+    removeService(id).then(() => toast('Servicio eliminado'));
+    return;
+  }
+  ui.confirmId = id; renderList();
+  setTimeout(() => { if (ui.confirmId === id) { ui.confirmId = null; renderList(); } }, 3000);
+}
+async function createMonth() {
+  const v = $('newMonthInput').value;
+  if (!v) { toast('Elige el mes que quieres crear'); return; }
+  if (months[v]) { ui.month = v; render(); toast('Ese mes ya existe'); return; }
+  await saveMonth(v, { label: monthLabel(v), rate: DEFAULT_RATE });
+  ui.month = v; $('newMonthInput').value = '';
+  resetForm(); toast(`Mes creado: ${monthLabel(v)}`);
+}
+async function changeRate(value) {
+  const pct = num(value) / 100;
+  if (pct < 0 || pct > 1) { toast('La comisión debe estar entre 0 y 100%'); return; }
+  const key = ui.month;
+  await saveMonth(key, { ...(months[key] || {}), label: monthLabel(key), rate: pct });
+  toast(`Comisión del mes: ${pctText(pct)}`);
+}
+
+// ---------- Exportar a Excel ----------
+async function exportExcel() {
+  if (typeof XLSX === 'undefined') { toast('No se pudo cargar el módulo de Excel'); return; }
+  const keys = ui.month === 'all' ? allMonthKeys() : [ui.month];
+  const wb = XLSX.utils.book_new();
+  keys.forEach(key => {
+    const rows = services.filter(s => s.month === key).sort((a, b) => (a.order || 0) - (b.order || 0));
+    const rate = rateOf(key);
+    const aoa = [
+      [`Servicios · ${monthLabel(key)}`],
+      ['Comisión', rate],
+      [],
+      ['N°', 'Día', 'Fecha', 'Cliente', 'Tipo de servicio', 'Clientes', 'Pago total', 'Pasajes', 'Insumos', 'Comisión', 'Ganancia neta', 'Estado', 'Nota']
+    ];
+    const first = aoa.length + 1;
+    rows.forEach((s, i) => aoa.push([i + 1, s.day || dayName(s.date), fmtDate(s.date), s.clientName || '', s.type, num(s.clients), num(s.totalPay), num(s.transport), num(s.supplies), 0, 0, s.status, s.note || '']));
+    const last = aoa.length;
+    if (rows.length) aoa.push(['', '', '', 'TOTAL', '', '', 0, 0, 0, 0, 0, '', '']);
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    rows.forEach((s, i) => {
+      const r = first + i, m = metrics(s);
+      ws[`J${r}`] = { t: 'n', f: `G${r}*$B$2`, v: m.fee };
+      ws[`K${r}`] = { t: 'n', f: `G${r}-H${r}-I${r}-J${r}`, v: m.net };
+    });
+    if (rows.length) {
+      const t = last + 1;
+      const sums = { G: 0, H: 0, I: 0, J: 0, K: 0 };
+      rows.forEach(s => { const m = metrics(s); sums.G += m.pay; sums.H += m.transport; sums.I += m.supplies; sums.J += m.fee; sums.K += m.net; });
+      ['G', 'H', 'I', 'J', 'K'].forEach(c => { ws[`${c}${t}`] = { t: 'n', f: `SUM(${c}${first}:${c}${last})`, v: sums[c] }; });
+    }
+    ws['!cols'] = [{wch:6},{wch:12},{wch:12},{wch:22},{wch:20},{wch:10},{wch:13},{wch:12},{wch:12},{wch:13},{wch:15},{wch:12},{wch:30}];
+    XLSX.utils.book_append_sheet(wb, ws, monthLabel(key).slice(0, 31));
+  });
+  const bytes = new Uint8Array(XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
+  const filename = `Servicios_Chef_Personal_${todayISO()}.xlsx`;
+  let dl = null;
+  try { dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }
+  if (!dl) { toast('La descarga no está disponible en esta vista'); return; }
+  try { await dl.save({ filename, data: bytes }); toast('Excel listo para guardar'); }
+  catch (e) { toast('No se guardó el archivo'); }
+}
+
+// ---------- Eventos ----------
+$('tabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-month]'); if (!b) return;
+  ui.month = b.dataset.month; ui.confirmId = null; render();
+});
+$('list').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.edit) startEdit(b.dataset.edit);
+  else if (b.dataset.toggle) toggleStatus(b.dataset.toggle);
+  else if (b.dataset.del) askDelete(b.dataset.del);
+});
+$('sortSeg').addEventListener('click', e => { const b = e.target.closest('[data-sort]'); if (b) { ui.sort = b.dataset.sort; render(); } });
+$('viewSeg').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) { ui.view = b.dataset.view; render(); } });
+$('search').addEventListener('input', e => { ui.q = e.target.value; renderList(); });
+$('fStatusFilter').addEventListener('change', e => { ui.status = e.target.value; renderList(); });
+$('fTypeFilter').addEventListener('change', e => { ui.type = e.target.value; renderList(); });
+$('fDate').addEventListener('change', e => { $('fDay').textContent = dayName(e.target.value); renderFormMonths(); });
+$('svcForm').addEventListener('submit', onSubmit);
+$('cancelBtn').addEventListener('click', resetForm);
+$('exportBtn').addEventListener('click', exportExcel);
+
+resetForm();
+render();
+initDb();
+</script>
+</body>
+</html>
